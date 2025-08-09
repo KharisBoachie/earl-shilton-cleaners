@@ -1,0 +1,46 @@
+{
+  "name": "earl-shilton-cleaners-backend",
+  "version": "1.0.0",
+  "description": "Earl Shilton Cleaners - Vercel Serverless Backend",
+  "main": "api/index.ts",
+  "scripts": {
+    "dev": "vercel dev",
+    "build": "tsc",
+    "deploy": "vercel --prod",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio",
+    "setup": "ts-node scripts/setup-admin.ts"
+  },
+  "keywords": [
+    "cleaning",
+    "services",
+    "booking",
+    "vercel",
+    "serverless"
+  ],
+  "author": "Earl Shilton Cleaners",
+  "license": "ISC",
+  "dependencies": {
+    "@prisma/client": "^6.13.0",
+    "@vercel/node": "^3.0.12",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^6.9.7",
+    "prisma": "^6.13.0"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.19",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^20.10.5",
+    "@types/nodemailer": "^6.4.17",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3",
+    "vercel": "^32.5.0"
+  },
+  "engines": {
+    "node": "18.x"
+  }
+}

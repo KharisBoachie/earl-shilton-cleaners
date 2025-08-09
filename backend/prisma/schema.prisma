@@ -1,0 +1,214 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      UserRole @default(EMPLOYEE)
+  isActive  Boolean  @default(true)
+  lastLogin DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Contact Information
+  phone            String?
+  emergencyContact String?
+  startDate        String?
+  hourlyRate       Int?
+
+  // UK Address Fields
+  addressLine1 String?
+  addressLine2 String?
+  city         String?
+  county       String?
+  postcode     String?
+
+  // Specializations
+  specializations String[] @default([])
+
+  // UK Standard Employee Fields
+  profilePicture   String?
+  dateOfBirth      String?
+  nationalInsurance String?
+  passportNumber   String?
+  drivingLicense   String?
+  bankAccount      String?
+  sortCode         String?
+  taxCode          String?
+  pensionScheme    String?
+
+  // DBS Information
+  dbsNumber    String?
+  dbsIssueDate String?
+  dbsExpiryDate String?
+  dbsLevel     String?
+  dbsStatus    String?
+
+  // Employment Details
+  employmentType    String?
+  contractStartDate String?
+  contractEndDate   String?
+  probationEndDate  String?
+  noticePeriod      String?
+
+  // Training & Certifications
+  trainingRecords   String[] @default([])
+  certifications    String[] @default([])
+  nextTrainingDate  String?
+
+  // Performance & Reviews
+  performanceRating Int?
+  lastReviewDate    String?
+  nextReviewDate    String?
+
+  // Termination & Audit Fields
+  terminationDate     String?
+  terminationReason   String?
+  terminationType     TerminationType?
+  terminationBy       String? // Admin who terminated
+  exitInterviewDate   String?
+  exitInterviewNotes  String?
+  finalPayDate        String?
+  finalPayAmount      Int?
+  equipmentReturned   Boolean @default(false)
+  equipmentReturnDate String?
+  handoverCompleted   Boolean @default(false)
+  handoverNotes       String?
+  isTerminated        Boolean @default(false)
+  terminationStatus   TerminationStatus @default(ACTIVE)
+
+  // Audit Trail
+  auditLogs AuditLog[]
+
+  // Relations
+  assignedBookings Booking[] @relation("AssignedEmployee")
+  respondedReviews Review[]  @relation("RespondedBy")
+
+  @@map("users")
+}
+
+model Booking {
+  id                String           @id @default(uuid())
+  appointmentType   AppointmentType
+  serviceType       String?
+  preferredDate     String
+  preferredTime     String
+  name              String
+  email             String
+  phone             String
+  address           String
+  postcode          String
+  propertyType      String?
+  propertySize      String?
+  bedrooms          Int?
+  bathrooms         Int?
+  urgency           String?
+  specialRequirements String?
+  additionalNotes   String?
+  status            BookingStatus    @default(PENDING)
+  assignedEmployeeId String?
+  quoteAmount       Decimal?         @db.Decimal(10, 2)
+  quoteDetails      String?
+  scheduledDate     DateTime?
+  completedDate     DateTime?
+  customerFeedback  String?
+  rating            Int?
+  rejectionReason   String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  // Relations
+  assignedEmployee User? @relation("AssignedEmployee", fields: [assignedEmployeeId], references: [id])
+
+  @@map("bookings")
+}
+
+model Review {
+  id            String   @id @default(uuid())
+  customerName  String
+  customerEmail String
+  rating        Int
+  title         String
+  comment       String
+  serviceType   String
+  bookingId     String?
+  isApproved    Boolean  @default(false)
+  isFeatured    Boolean  @default(false)
+  adminResponse String?
+  respondedById String?
+  respondedAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  respondedBy User? @relation("RespondedBy", fields: [respondedById], references: [id])
+
+  @@map("reviews")
+}
+
+enum UserRole {
+  ADMIN
+  EMPLOYEE
+}
+
+enum AppointmentType {
+  PHONE_CONSULTATION
+  STAFF_VISIT
+  OFFICE_VISIT
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum TerminationType {
+  RESIGNATION
+  CONTRACT_END
+  PERFORMANCE
+  MISCONDUCT
+  REDUNDANCY
+  OTHER
+}
+
+enum TerminationStatus {
+  ACTIVE
+  NOTICE_PERIOD
+  TERMINATED
+  EXITED
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String
+  action      String   // e.g., "EMPLOYEE_TERMINATED", "CONTRACT_EXTENDED", "DBS_UPDATED"
+  description String
+  oldValue    String?
+  newValue    String?
+  performedBy String   // Admin who performed the action
+  timestamp   DateTime @default(now())
+  ipAddress   String?
+  userAgent   String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([timestamp])
+}

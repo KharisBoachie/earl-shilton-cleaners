@@ -1,0 +1,307 @@
+import express from 'express';
+import Booking from '../models/Booking';
+import Review from '../models/Review';
+import User from '../models/User';
+import { protect } from '../middleware/auth';
+
+const router: express.Router = express.Router();
+
+// All dashboard routes require authentication
+router.use(protect);
+
+// @desc    Get dashboard overview statistics
+// @route   GET /api/dashboard/overview
+// @access  Private
+router.get('/overview', async (req, res) => {
+  try {
+    // Booking statistics
+    const totalBookings = await Booking.countDocuments();
+    const pendingBookings = await Booking.countDocuments({ status: 'pending' });
+    const confirmedBookings = await Booking.countDocuments({ status: 'confirmed' });
+    const completedBookings = await Booking.countDocuments({ status: 'completed' });
+    const cancelledBookings = await Booking.countDocuments({ status: 'cancelled' });
+
+    // Review statistics
+    const totalReviews = await Review.countDocuments();
+    const approvedReviews = await Review.countDocuments({ isApproved: true });
+    const pendingReviews = await Review.countDocuments({ isApproved: false });
+    const featuredReviews = await Review.countDocuments({ isFeatured: true });
+
+    // User statistics
+    const totalEmployees = await User.countDocuments({ role: 'employee' });
+    const activeEmployees = await User.countDocuments({ role: 'employee', isActive: true });
+
+    // Average rating
+    const ratingStats = await Review.aggregate([
+      {
+        $group: {
+          _id: null,
+          averageRating: { $avg: '$rating' },
+          totalRatings: { $sum: 1 },
+        },
+      },
+    ]);
+
+    // Recent bookings (last 7 days)
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+    const recentBookings = await Booking.countDocuments({
+      createdAt: { $gte: sevenDaysAgo },
+    });
+
+    // Recent reviews (last 7 days)
+    const recentReviews = await Review.countDocuments({
+      createdAt: { $gte: sevenDaysAgo },
+    });
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        bookings: {
+          total: totalBookings,
+          pending: pendingBookings,
+          confirmed: confirmedBookings,
+          completed: completedBookings,
+          cancelled: cancelledBookings,
+          recent: recentBookings,
+        },
+        reviews: {
+          total: totalReviews,
+          approved: approvedReviews,
+          pending: pendingReviews,
+          featured: featuredReviews,
+          recent: recentReviews,
+          averageRating: ratingStats[0]?.averageRating || 0,
+          totalRatings: ratingStats[0]?.totalRatings || 0,
+        },
+        employees: {
+          total: totalEmployees,
+          active: activeEmployees,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('Dashboard overview error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Server error',
+    });
+  }
+});
+
+// @desc    Get monthly booking trends
+// @route   GET /api/dashboard/trends/bookings
+// @access  Private
+router.get('/trends/bookings', async (req, res) => {
+  try {
+    const { year = new Date().getFullYear() } = req.query;
+
+    const monthlyBookings = await Booking.aggregate([
+      {
+        $match: {
+          createdAt: {
+            $gte: new Date(parseInt(year as string), 0, 1),
+            $lt: new Date(parseInt(year as string) + 1, 0, 1),
+          },
+        },
+      },
+      {
+        $group: {
+          _id: { $month: '$createdAt' },
+          count: { $sum: 1 },
+          totalAmount: { $sum: '$quoteAmount' },
+        },
+      },
+      {
+        $sort: { _id: 1 },
+      },
+    ]);
+
+    // Fill in missing months with 0
+    const monthlyData = [];
+    for (let month = 1; month <= 12; month++) {
+      const monthData = monthlyBookings.find((item) => item._id === month);
+      monthlyData.push({
+        month,
+        count: monthData?.count || 0,
+        totalAmount: monthData?.totalAmount || 0,
+      });
+    }
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        year: parseInt(year as string),
+        monthlyData,
+      },
+    });
+  } catch (error) {
+    console.error('Booking trends error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Server error',
+    });
+  }
+});
+
+// @desc    Get service type distribution
+// @route   GET /api/dashboard/analytics/services
+// @access  Private
+router.get('/analytics/services', async (req, res) => {
+  try {
+    const serviceDistribution = await Booking.aggregate([
+      {
+        $group: {
+          _id: '$appointmentType',
+          count: { $sum: 1 },
+          totalAmount: { $sum: '$quoteAmount' },
+        },
+      },
+      {
+        $sort: { count: -1 },
+      },
+    ]);
+
+    const reviewServiceDistribution = await Review.aggregate([
+      {
+        $group: {
+          _id: '$serviceType',
+          count: { $sum: 1 },
+          averageRating: { $avg: '$rating' },
+        },
+      },
+      {
+        $sort: { count: -1 },
+      },
+    ]);
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        bookingServices: serviceDistribution,
+        reviewServices: reviewServiceDistribution,
+      },
+    });
+  } catch (error) {
+    console.error('Service analytics error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Server error',
+    });
+  }
+});
+
+// @desc    Get employee performance
+// @route   GET /api/dashboard/analytics/employees
+// @access  Private
+router.get('/analytics/employees', async (req, res) => {
+  try {
+    const employeePerformance = await Booking.aggregate([
+      {
+        $match: {
+          assignedEmployee: { $exists: true, $ne: null },
+        },
+      },
+      {
+        $group: {
+          _id: '$assignedEmployee',
+          totalBookings: { $sum: 1 },
+          completedBookings: {
+            $sum: {
+              $cond: [{ $eq: ['$status', 'completed'] }, 1, 0],
+            },
+          },
+          totalAmount: { $sum: '$quoteAmount' },
+          averageRating: { $avg: '$rating' },
+        },
+      },
+      {
+        $lookup: {
+          from: 'users',
+          localField: '_id',
+          foreignField: '_id',
+          as: 'employee',
+        },
+      },
+      {
+        $unwind: '$employee',
+      },
+      {
+        $project: {
+          employeeName: '$employee.name',
+          employeeEmail: '$employee.email',
+          totalBookings: 1,
+          completedBookings: 1,
+          totalAmount: 1,
+          averageRating: 1,
+          completionRate: {
+            $multiply: [
+              { $divide: ['$completedBookings', '$totalBookings'] },
+              100,
+            ],
+          },
+        },
+      },
+      {
+        $sort: { totalBookings: -1 },
+      },
+    ]);
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        employeePerformance,
+      },
+    });
+  } catch (error) {
+    console.error('Employee analytics error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Server error',
+    });
+  }
+});
+
+// @desc    Get recent activity
+// @route   GET /api/dashboard/activity
+// @access  Private
+router.get('/activity', async (req, res) => {
+  try {
+    const { limit = 10 } = req.query;
+
+    // Recent bookings
+    const recentBookings = await Booking.find()
+      .sort({ createdAt: -1 })
+      .limit(parseInt(limit as string))
+      .populate('assignedEmployee', 'name');
+
+    // Recent reviews
+    const recentReviews = await Review.find()
+      .sort({ createdAt: -1 })
+      .limit(parseInt(limit as string))
+      .populate('respondedBy', 'name');
+
+    // Recent employees
+    const recentEmployees = await User.find({ role: 'employee' })
+      .sort({ createdAt: -1 })
+      .limit(parseInt(limit as string))
+      .select('-password');
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        recentBookings,
+        recentReviews,
+        recentEmployees,
+      },
+    });
+  } catch (error) {
+    console.error('Recent activity error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Server error',
+    });
+  }
+});
+
+export default router;
